@@ -32,6 +32,19 @@ def running_jobs() -> list[tuple[str, str]]:
     return [k for k, t in _running.items() if not t.done()]
 
 
+def cancel(kind: str, target: str = "") -> bool:
+    """Request cancellation of a running job. Returns True if a live task was signalled.
+
+    The task receives :class:`asyncio.CancelledError` at its next await point; :func:`run_job`
+    records the run as ``cancelled`` and the job function unwinds its own DB state.
+    """
+    t = _running.get((kind, target))
+    if t and not t.done():
+        t.cancel()
+        return True
+    return False
+
+
 async def run_job(kind: str, fn: JobFn, *, target: str = "", trigger: str = "manual") -> dict:
     with session_scope() as db:
         job = JobRun(kind=kind, target=target or None, trigger=trigger, status="running")
@@ -43,6 +56,12 @@ async def run_job(kind: str, fn: JobFn, *, target: str = "", trigger: str = "man
     try:
         stats = await fn(job_id) or {}
         message = stats.pop("message", "") if isinstance(stats, dict) else ""
+    except asyncio.CancelledError:
+        # Operator cancellation: record it and let the task end cleanly (the job function has
+        # already rolled its own domain row back to "cancelled"). We do not re-raise - this is the
+        # top-level task coroutine, so swallowing it here is what lets us persist the JobRun.
+        status, message, stats = "cancelled", "cancelled by operator", {}
+        log.info("job %s #%s cancelled", kind, job_id)
     except Exception as exc:  # noqa: BLE001 - we record any failure on the job row
         status, message = "failed", f"{type(exc).__name__}: {exc}"
         log.error("job %s #%s failed: %s\n%s", kind, job_id, exc, traceback.format_exc())

@@ -140,6 +140,8 @@ CONNECTORS.append(MySource)
 | HackerTarget host search | none (about 50 queries per day) | Passive DNS |
 | Wayback Machine CDX | none | Historical hostnames |
 | AlienVault OTX passive DNS | `TW_OTX_API_KEY` | Passive DNS |
+| FOFA | `TW_FOFA_API_KEY` (+ `TW_FOFA_EMAIL` for legacy accounts) | Cyberspace-search dork `domain="<root>"` -> indexed hosts/sub-domains |
+| Google Custom Search | `TW_GOOGLE_API_KEY` + `TW_GOOGLE_CSE_ID` | Google dork `site:<root>` via the Custom Search JSON API -> indexed hostnames |
 | DNS brute force | n/a | 300+ common labels, wildcard-aware (`data/subdomains.txt`, editable) |
 | Team Cymru IP-to-ASN (DNS) | none | ASN, prefix, country, organisation, hosting provider |
 | Target hosts | n/a | HTTP fingerprint, TLS handshake; with `active`, also TCP ports, sensitive paths and AXFR |
@@ -153,6 +155,7 @@ openphish.com phishing.army cinsscore.com rules.emergingthreats.net lists.blockl
 raw.githubusercontent.com www.spamhaus.org www.cisa.gov otx.alienvault.com api.abuseipdb.com
 api.xposedornot.com leakcheck.io cavalier.hudsonrock.com haveibeenpwned.com api.ransomware.live
 free.intelx.io api.github.com crt.sh api.certspotter.com api.hackertarget.com web.archive.org rdap.org (+ registry RDAP servers)
+fofa.info www.googleapis.com
 ```
 
 DNS (UDP/TCP 53) is also required. Look-alike inspection and ASM probes contact arbitrary hosts on 80 and 443 (and other ports in active mode).

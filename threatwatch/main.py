@@ -19,6 +19,18 @@ from .db import create_all
 
 WEB_DIR = Path(__file__).resolve().parent / "web"
 
+
+class NoCacheStaticFiles(StaticFiles):
+    """Serve static assets with revalidation so deployed JS/CSS changes are
+    picked up on the next reload instead of being served stale from the
+    browser's module/disk cache. The ETag/Last-Modified that StaticFiles
+    already sends keeps unchanged files cheap (304 Not Modified)."""
+
+    async def get_response(self, path, scope):
+        response = await super().get_response(path, scope)
+        response.headers.setdefault("Cache-Control", "no-cache")
+        return response
+
 DESCRIPTION = """
 ThreatWatch is a standalone external threat-intelligence platform.
 
@@ -64,11 +76,11 @@ def create_app(*, start_scheduler: bool | None = None) -> FastAPI:
     def health():
         return {"status": "ok", "version": __version__}
 
-    app.mount("/static", StaticFiles(directory=WEB_DIR), name="static")
+    app.mount("/static", NoCacheStaticFiles(directory=WEB_DIR), name="static")
 
     @app.get("/", include_in_schema=False)
     def index():
-        return FileResponse(WEB_DIR / "index.html")
+        return FileResponse(WEB_DIR / "index.html", headers={"Cache-Control": "no-cache"})
 
     return app
 

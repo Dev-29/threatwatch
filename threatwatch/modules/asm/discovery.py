@@ -1,8 +1,10 @@
-"""Sub-domain discovery: passive sources (CT logs, passive DNS, archives) + DNS brute force."""
+"""Sub-domain discovery: passive sources (CT logs, passive DNS, archives, search-engine dorking)
++ DNS brute force."""
 
 from __future__ import annotations
 
 import asyncio
+import base64
 import logging
 import random
 import re
@@ -75,8 +77,87 @@ async def src_otx(c, root):
     return {row.get("hostname", "") for row in r.json().get("passive_dns", [])}
 
 
+def _host_of(value: str) -> str:
+    """Extract a bare lowercase hostname from a value that may carry a scheme and/or ``:port``."""
+    value = (value or "").strip()
+    if not value:
+        return ""
+    if "://" not in value:
+        value = "http://" + value  # so urlsplit treats host:port as netloc, not path
+    return (urlsplit(value).hostname or "").lower()
+
+
+def _fofa_hosts(results) -> set[str]:
+    """Pull hostnames from FOFA result rows (first field is ``host``, possibly scheme/port-decorated)."""
+    out: set[str] = set()
+    for row in results or []:
+        value = row[0] if isinstance(row, (list, tuple)) and row else row
+        h = _host_of(str(value))
+        if h:
+            out.add(h)
+    return out
+
+
+def _google_hosts(items) -> set[str]:
+    """Pull hostnames from Google Custom Search result items."""
+    out: set[str] = set()
+    for it in items or []:
+        for key in ("displayLink", "link"):
+            h = _host_of(str(it.get(key, "")))
+            if h:
+                out.add(h)
+    return out
+
+
+async def src_fofa(c, root):
+    """FOFA (fofa.info) dork ``domain="<root>"`` -> every indexed host under the domain.
+
+    Passive: queries FOFA's index, never touches the target. Needs TW_FOFA_API_KEY.
+    """
+    s = get_settings()
+    if not s.fofa_api_key:
+        return set()
+    query = f'domain="{root}"'
+    params = {"key": s.fofa_api_key, "qbase64": base64.b64encode(query.encode()).decode(),
+              "fields": "host,domain", "size": s.fofa_size}
+    if s.fofa_email:
+        params["email"] = s.fofa_email
+    r = await c.get("https://fofa.info/api/v1/search/all", params=params, timeout=60)
+    r.raise_for_status()
+    data = r.json()
+    if data.get("error"):
+        raise RuntimeError(str(data.get("errmsg") or data)[:150])
+    return _fofa_hosts(data.get("results"))
+
+
+async def src_google(c, root):
+    """Google dork ``site:<root>`` via the Custom Search JSON API -> indexed hostnames.
+
+    Passive: reads Google's index, never touches the target. Needs TW_GOOGLE_API_KEY +
+    TW_GOOGLE_CSE_ID (a Programmable Search Engine configured to search the entire web).
+    """
+    s = get_settings()
+    if not (s.google_api_key and s.google_cse_id):
+        return set()
+    out: set[str] = set()
+    for page in range(max(1, s.google_pages)):
+        params = {"key": s.google_api_key, "cx": s.google_cse_id, "q": f"site:{root}",
+                  "num": 10, "start": 1 + page * 10}
+        r = await c.get("https://www.googleapis.com/customsearch/v1", params=params, timeout=30)
+        if r.status_code == 429:
+            raise RuntimeError("quota exceeded (HTTP 429)")
+        r.raise_for_status()
+        data = r.json()
+        if data.get("error"):
+            raise RuntimeError(str(data["error"].get("message") or data["error"])[:150])
+        out |= _google_hosts(data.get("items"))
+        if not data.get("queries", {}).get("nextPage"):
+            break  # Google signalled no further results
+    return out
+
+
 PASSIVE_SOURCES = {"crt.sh": src_crtsh, "certspotter": src_certspotter, "hackertarget": src_hackertarget,
-                   "wayback": src_wayback, "otx": src_otx}
+                   "wayback": src_wayback, "otx": src_otx, "fofa": src_fofa, "google": src_google}
 
 
 async def passive(root: str) -> tuple[dict[str, set[str]], dict[str, str]]:

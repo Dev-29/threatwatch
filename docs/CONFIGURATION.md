@@ -76,6 +76,20 @@ All settings are environment variables prefixed with `TW_`. They can also be put
 | `TW_ASM_MAX_HOSTS` | `150` | Maximum hostnames analysed per scan (prioritises root, `www`, and names seen by more sources) |
 | `TW_ASM_CONCURRENCY` | `200` | Concurrent TCP connection attempts during port scans |
 
+### Discovery integrations (optional, passive)
+
+Extra sub-domain/host discovery via search engines. Each is skipped silently when its key is unset,
+so scans work without them. Both query the provider's index only — they never touch the target.
+
+| Variable | Default | Description |
+|---|---|---|
+| `TW_FOFA_API_KEY` | *(unset)* | [FOFA](https://fofa.info/) API key. Runs the dork `domain="<root>"` and ingests the indexed hosts |
+| `TW_FOFA_EMAIL` | *(unset)* | FOFA account email — only needed for legacy accounts whose API still requires it |
+| `TW_FOFA_SIZE` | `1000` | Maximum results requested per FOFA query |
+| `TW_GOOGLE_API_KEY` | *(unset)* | Google [Custom Search JSON API](https://developers.google.com/custom-search/v1/overview) key |
+| `TW_GOOGLE_CSE_ID` | *(unset)* | Programmable Search Engine id (`cx`), configured to **search the entire web**. Runs the dork `site:<root>` |
+| `TW_GOOGLE_PAGES` | `3` | Result pages (×10) to pull per Google dork (free tier allows 100 queries/day, `start` ≤ 91) |
+
 ### Autonomous pentest (OWASP Top 10)
 
 Active, intrusive testing driven by Claude Code. See [PENTEST.md](PENTEST.md). Only run against
@@ -87,3 +101,4 @@ targets you own or are authorised to assess.
 | `TW_PENTEST_MODEL` | *(CLI default)* | Model id the agent runs as, e.g. `claude-opus-4-8` |
 | `TW_PENTEST_MAX_TURNS` | `120` | Maximum agent turns before a run stops |
 | `TW_PENTEST_ALLOWED_TOOLS` | *(module default)* | Override the agent's tool allowlist (JSON list) |
+| `TW_PENTEST_MIN_CONFIDENCE` | `low` | False-positive floor: drop findings below this confidence (`tentative`/`low`/`medium`/`high`/`confirmed`). Applies to both engines |

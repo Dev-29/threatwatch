@@ -1,6 +1,6 @@
 """Attack surface management scan pipeline.
 
-    discover (CT logs, passive DNS, archives, DNS brute force)
+    discover (CT logs, passive DNS, archives, search-engine dorking (FOFA/Google), DNS brute force)
       -> resolve (A/AAAA/CNAME) -> enrich (ASN / hosting) -> threat-intel cross-check
       -> probe (HTTP fingerprint, TLS certificate)        [semi-passive: normal client traffic]
       -> active checks (ports, sensitive paths, AXFR)    [only when scan.active is True]
@@ -95,6 +95,12 @@ async def run_scan(scan_id: int, job_id: int | None = None) -> dict:
         scan.status, scan.started_at = "running", utcnow()
     try:
         stats = await _pipeline(scan_id, root, active, settings)
+    except asyncio.CancelledError:
+        with session_scope() as db:
+            scan = db.get(AsmScan, scan_id)
+            if scan and scan.status not in ("done", "failed"):
+                scan.status, scan.message, scan.finished_at = "cancelled", "cancelled by operator", utcnow()
+        raise
     except Exception as exc:
         with session_scope() as db:
             scan = db.get(AsmScan, scan_id)

@@ -109,6 +109,11 @@ def cmd_pentest(a):
     except pentest.ScopeError as e:
         sys.exit(f"bad target: {e}")
     print(f"authorised pentest scope: {', '.join(target.scope_hosts)} (nothing else will be touched)")
+    settings = get_settings()
+    if getattr(a, "engine", None):
+        settings.pentest_engine = a.engine
+    engine = pentest.select_engine(settings)
+    print(f"pentest engine: {engine}" + (f" ({settings.artex_url})" if engine == "artex" else ""))
     try:
         sid = pentest.create_pentest(a.target, authorized_by=f"cli:{a.by or ''}".rstrip(":"),
                                      scope_ack=a.i_am_authorized)
@@ -283,6 +288,9 @@ def main(argv: list[str] | None = None) -> None:
     s.add_argument("--i-am-authorized", action="store_true",
                    help="required: confirm authorisation for active, intrusive testing of this target")
     s.add_argument("--by", help="who authorised / is running this engagement (recorded for audit)")
+    s.add_argument("--engine", choices=["auto", "artex", "claude"],
+                   help="pentest engine: artex (external ARTEX service), claude (built-in Agent SDK driver), "
+                        "or auto (ARTEX when TW_ARTEX_URL is set). Default: TW_PENTEST_ENGINE (auto).")
     s.add_argument("--report", help="write report to file (.html, .md or .json)")
     s.set_defaults(fn=cmd_pentest)
 

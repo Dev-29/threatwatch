@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from ..config import get_settings
 from ..core import jobs
 from ..db import get_db
-from ..models import AsmAsset, AsmFinding, AsmScan
+from ..models import AsmAsset, AsmFinding, AsmScan, utcnow
 from ..modules.asm import pentest, report, service
 from .common import iso
 from .routes_core import registrable_or_400
@@ -63,6 +63,7 @@ class PentestIn(BaseModel):
     target: str
     authorized: bool = False
     by: str | None = None
+    engine: str | None = None  # "auto" | "artex" | "claude"; None uses TW_PENTEST_ENGINE
 
 
 @router.post("/pentests", status_code=202)
@@ -73,6 +74,10 @@ async def start_pentest(body: PentestIn):
     if not body.authorized:
         raise HTTPException(400, "an autonomous pentest performs active, intrusive testing - set 'authorized': "
                                  "true to confirm you own or are permitted to test this exact target")
+    if body.engine and body.engine not in ("auto", "artex", "claude"):
+        raise HTTPException(400, "engine must be one of: auto, artex, claude")
+    if body.engine:
+        get_settings().pentest_engine = body.engine
     try:
         target = pentest.parse_target(body.target)
         scan_id = pentest.create_pentest(body.target, authorized_by=f"api:{body.by}" if body.by else "api",
@@ -84,7 +89,8 @@ async def start_pentest(body: PentestIn):
         return await pentest.run_pentest(scan_id, job_id)
 
     jobs.submit("asm_pentest", job, target=str(scan_id))
-    return {"status": "started", "scan_id": scan_id, "target": target.host, "scope_hosts": target.scope_hosts}
+    return {"status": "started", "scan_id": scan_id, "target": target.host, "scope_hosts": target.scope_hosts,
+            "engine": pentest.select_engine(get_settings())}
 
 
 @router.get("/scans/{scan_id}")
@@ -93,6 +99,23 @@ def get_scan(scan_id: int, db: Session = Depends(get_db)):
     if not s:
         raise HTTPException(404, "scan not found")
     return scan_json(s)
+
+
+@router.post("/scans/{scan_id}/cancel")
+def cancel_scan(scan_id: int, db: Session = Depends(get_db)):
+    """Cancel a running or queued scan/pentest. Signals the background task and marks the row."""
+    s = db.get(AsmScan, scan_id)
+    if not s:
+        raise HTTPException(404, "scan not found")
+    kinds = ("asm_scan", "asm_pentest")
+    if not any(jobs.is_running(k, str(scan_id)) for k in kinds) and s.status not in ("queued", "running"):
+        raise HTTPException(409, f"scan is not running (status: {s.status})")
+    for k in kinds:
+        jobs.cancel(k, str(scan_id))
+    db.refresh(s)  # a job that finished between the check and now has already written its result
+    if s.status in ("queued", "running"):
+        s.status, s.message, s.finished_at = "cancelled", "cancelled by operator", utcnow()
+    return {"status": s.status, "scan_id": scan_id}
 
 
 @router.delete("/scans/{scan_id}", status_code=204)

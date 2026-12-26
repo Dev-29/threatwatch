@@ -13,21 +13,30 @@ async function renderList(main, signal) {
   const settings = await api("/settings").catch(() => ({}));
   mount(main, html`${sectionHead("Attack Surface Management", "Discover sub-domains, exposed services and certificates; produce a risk report",
     html`${settings.pentest_enabled ? html`<button class="btn" id="new-pentest">New pentest</button>` : ""}<button class="btn btn-primary" id="new">New scan</button>`)}<div id="list"></div>`);
+  const isLive = (s) => s.status === "running" || s.status === "queued";
   async function load() {
     const scans = await api("/asm/scans");
     mount($("#list", main), table([
-      { label: "Grade", render: (s) => s.grade ? html`<span class="grade grade-${s.grade}">${s.grade}</span>` : html`<span class="spin"></span>` },
-      { label: "Root domain", render: (s) => html`<div class="cell-title"><a href="#/asm/${s.id}">${s.root_domain}</a></div><div class="cell-sub">${s.message || ""}</div>` },
+      { label: "Grade", render: (s) => s.grade ? html`<span class="grade grade-${s.grade}">${s.grade}</span>`
+        : isLive(s) ? html`<span class="spin"></span>` : html`<span class="muted">—</span>` },
+      { label: "Root domain", render: (s) => html`<div class="cell-title"><a href="#/asm/${s.id}">${s.root_domain}</a></div><div class="cell-sub">${truncate(s.message || "", 160)}</div>` },
       { label: "Mode", render: (s) => s.mode === "pentest" ? chip("pentest", "chip-bad") : chip(s.active ? "active" : "passive") },
-      { label: "Status", render: (s) => html`<span class="status-dot ${s.status === "done" ? "ok" : s.status === "failed" ? "error" : "running"}"></span>${s.status}` },
+      { label: "Status", render: (s) => html`<span class="status-dot ${s.status === "done" ? "ok" : (s.status === "failed" || s.status === "cancelled") ? "error" : "running"}"></span>${s.status}${isLive(s) ? html` · <a href="#" data-cancel="${s.id}" class="small">cancel</a>` : ""}` },
       { label: "Findings", render: (s) => s.summary?.by_severity ? html`<div style="min-width:160px">${sevStrip(s.summary.by_severity)}</div>` : "-" },
       { label: "Hosts", render: (s) => s.summary?.hosts_resolved ?? "-", cls: "num" },
       { label: "Started", render: (s) => ago(s.started_at), cls: "nowrap" },
     ], scans, { empty: "No scans yet. Start with your primary domain." }));
-    if (scans.some((s) => s.status === "running" || s.status === "queued")) setTimeout(() => { if (main.isConnected) load(); }, 5000);
+    if (scans.some(isLive)) setTimeout(() => { if (main.isConnected) load(); }, 5000);
   }
   $("#new", main).addEventListener("click", () => newScanModal());
   $("#new-pentest", main)?.addEventListener("click", () => newPentestModal());
+  $("#list", main).addEventListener("click", async (e) => {
+    const a = e.target.closest("[data-cancel]");
+    if (!a) return;
+    e.preventDefault();
+    try { await api(`/asm/scans/${a.dataset.cancel}/cancel`, { method: "POST" }); toast("Cancelling run…", "ok"); await load(); }
+    catch (err) { toast(err.message, "error"); }
+  });
   window.addEventListener("tw:job-done", load, { signal });
   await load();
 }
@@ -87,11 +96,18 @@ async function newPentestModal() {
 async function renderScan(main, id, signal) {
   const s = await api(`/asm/scans/${id}`);
   if (s.status !== "done") {
+    const live = s.status === "running" || s.status === "queued";
     mount(main, html`${sectionHead(s.root_domain, `Scan #${s.id} · ${s.active ? "active" : "passive"} mode`)}
       <div class="card">${s.status === "failed" ? html`<div class="empty">Scan failed: ${s.message}</div>`
+        : s.status === "cancelled" ? html`<div class="empty">Run cancelled. ${s.message || ""} · <a href="#/asm">Back to scans</a></div>`
         : html`<div class="loading"><span class="spin"></span>Scan ${s.status}… discovery, resolution and probing can take several minutes.
-          This page refreshes automatically.</div>`}</div>`);
-    if (s.status !== "failed") {
+          This page refreshes automatically.</div>`}
+        ${live ? html`<div style="margin-top:12px"><button class="btn" id="cancel-run">Cancel run</button></div>` : ""}</div>`);
+    if (live) {
+      $("#cancel-run", main)?.addEventListener("click", async () => {
+        try { await api(`/asm/scans/${id}/cancel`, { method: "POST" }); toast("Cancelling run…", "ok"); renderScan(main, id, signal); }
+        catch (e) { toast(e.message, "error"); }
+      });
       const t = setInterval(async () => {
         if (!main.isConnected) return clearInterval(t);
         const cur = await api(`/asm/scans/${id}`);
@@ -212,6 +228,7 @@ async function renderPentestResult(main, id, s) {
       ${stat("Findings", findings.length, { sub: `across ${Object.keys(sum.by_severity || {}).length} severities` })}
       ${stat("Critical / high", crit, { tone: crit ? "critical" : "" })}
       ${stat("OWASP categories", `${sum.categories_tested ?? 0}/10`, { sub: "exercised" })}
+      ${sum.suppressed_findings ? stat("Filtered", sum.suppressed_findings, { sub: "low-confidence / dup" }) : ""}
     </div>
     ${sum.parse_error ? html`<div class="card" style="margin-bottom:16px"><div class="empty">Agent output warning: ${sum.parse_error}</div></div>` : ""}
     <div class="grid g-21" style="margin-bottom:16px">

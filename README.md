@@ -7,7 +7,7 @@
 | **Dark Web Monitoring** | Finds leaked credentials, infostealer infections, ransomware leak-site listings, pastes, code leaks and dark-web mentions of your **domains, employees, executives and brand**. Every exposure gets an explainable 0-100 risk score, and alerts fire above a threshold. |
 | **Threat Intelligence Feed** | Collects IOCs from 10 free and 5 trial feeds, then **normalises, de-duplicates, scores and maps them to MITRE ATT&CK**. You can export them as **STIX 2.1**, JSON, CSV or a plain-text blocklist, or pull them from the REST API and a built-in **TAXII 2.1** server. |
 | **Anti-Phishing** | Generates thousands of look-alike domains (typos, homoglyphs, IDN homographs, combosquats, TLD swaps), checks which are registered, and inspects their DNS, MX, website, content similarity, login forms and registration age. Also watches Certificate Transparency logs and analyses any URL on demand. |
-| **Attack Surface Management** | Discovers sub-domains from CT logs, passive DNS, web archives and brute force. Fingerprints web services, analyses TLS certificates, optionally port-scans, and checks email/DNS hygiene and sub-domain takeover. Produces a graded **risk report** in HTML, Markdown or JSON. Can also run an **autonomous OWASP Top 10 pentest** of an authorised target, driven by Claude Code — see [docs/PENTEST.md](docs/PENTEST.md). |
+| **Attack Surface Management** | Discovers sub-domains from CT logs, passive DNS, web archives and brute force. Fingerprints web services, analyses TLS certificates, optionally port-scans, and checks email/DNS hygiene and sub-domain takeover. Produces a graded **risk report** in HTML, Markdown or JSON. Can also run an **autonomous pentest** of an authorised target — driven either by Claude Code (built-in) or by a separate self-hosted [ARTEX](https://github.com/BaaRai/ARTEX) instance over its API — see [docs/PENTEST.md](docs/PENTEST.md). |
 
 All four share one watchlist, one alerting pipeline and one web UI. The modules also feed each other:
 
@@ -60,7 +60,7 @@ Then go to **Watchlist**, add your primary domain, your executives (name + email
 | Phishing | DNS, RDAP, crt.sh, direct page inspection |
 | ASM | crt.sh, CertSpotter, HackerTarget, Wayback Machine, Team Cymru ASN, DNS brute force |
 
-Free or trial keys unlock more sources: HIBP accounts and pastes, Intelligence X, GitHub code search, abuse.ch ThreatFox/URLhaus/MalwareBazaar, AlienVault OTX, AbuseIPDB, and Tor `.onion` monitoring. See [docs/SOURCES.md](docs/SOURCES.md).
+Free or trial keys unlock more sources: HIBP accounts and pastes, Intelligence X, GitHub code search, abuse.ch ThreatFox/URLhaus/MalwareBazaar, AlienVault OTX, AbuseIPDB, FOFA and Google dorking for ASM discovery, and Tor `.onion` monitoring. See [docs/SOURCES.md](docs/SOURCES.md).
 
 ## CLI
 
